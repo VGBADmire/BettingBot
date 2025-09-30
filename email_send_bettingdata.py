@@ -6,7 +6,7 @@ import io
 def get_html_from_subprocess():
     # Run scraper script
     result = subprocess.run(
-        ["python", r"C:\Users\vgb\Betting_data_new.py"],
+        ["python", r"C:\Users\vgb\GitHub\BettingBot\Betting_data_new.py"],
         capture_output=True,
         text=True
     )
@@ -63,7 +63,7 @@ def create_email_body(name, html_table):
     intro = "<p style='font-size:14px; font-family:Arial, sans-serif;'>Dette er de ekspertforslag, der er tilgængelige idag:</p>"
     return greeting + intro + html_table
 
-def send_email(subject, html_body, to="vgb@admire.dk; krh@admire.dk"):
+def send_email(subject, html_body, to="vgb@admire.dk;KRH@admire.dk"):
     outlook = win32.Dispatch("Outlook.Application")
     mail = outlook.CreateItem(0)
     mail.To = to
@@ -76,5 +76,5 @@ def send_email(subject, html_body, to="vgb@admire.dk; krh@admire.dk"):
 recipient_name = "Kasper"
 html_table = get_html_from_subprocess()
 email_body = create_email_body(recipient_name, html_table)
-recipient_emails = "vgb@admire.dk; krh@admire.dk"
+recipient_emails = "vgb@admire.dk;KRH@admire.dk"
 send_email("Dagens Bettingtips", email_body)
