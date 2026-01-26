@@ -150,13 +150,19 @@ from selenium.webdriver.support import expected_conditions as EC
 from webdriver_manager.chrome import ChromeDriverManager
 
 def odds_ekspert():
-    chrome_options = Options()
-    chrome_options.add_argument("--headless")
-    chrome_options.add_argument("--disable-gpu")
-    chrome_options.add_argument("--no-sandbox")
-    chrome_options.add_argument("--window-size=1920,1080")
+    options = Options()
+    options.add_argument("--headless")
+    
+    # --- New Fixes for OddsEkspert ---
+    options.add_argument("--ignore-certificate-errors")
+    options.add_argument("--ignore-ssl-errors")
+    # This hides the "Automation" flag that some firewalls block
+    options.add_experimental_option("excludeSwitches", ["enable-automation"])
+    options.add_experimental_option('useAutomationExtension', False)
+    # Use a very specific, modern User-Agent
+    options.add_argument("user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 
-    driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=chrome_options)
+    driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
     driver.get("https://oddsekspert.dk/odds-tips/dagens-spiltips/")
 
     try:
@@ -221,6 +227,9 @@ def protipster():
     options = Options()
     options.add_argument("--disable-gpu")
     options.add_argument("--headless")
+    options.add_argument("--ignore-certificate-errors")  
+    options.add_argument("--ignore-ssl-errors")        
+    options.add_argument("--disable-web-security")      
     options.add_argument("--no-sandbox")
     options.add_argument("--window-size=1920,1080")
     options.add_argument(
@@ -283,6 +292,9 @@ from datetime import datetime, date
 def spilfiduser():
     options = webdriver.ChromeOptions()
     options.add_argument("--disable-gpu")
+    options.add_argument("--ignore-certificate-errors")  
+    options.add_argument("--ignore-ssl-errors")         
+    options.add_argument("--disable-web-security")      
     options.add_argument("--no-sandbox")
     options.add_argument("--headless")
     driver = webdriver.Chrome(options=options)
@@ -386,42 +398,63 @@ def setting_odds(df):
 
 
 def main():
-    # --- 1️⃣ Scrape each site ---
-    df_spileksperten = spileksperten()
-    df_odds = odds_ekspert()
-    df_protipster = protipster()
-    df_spilfiduser = spilfiduser()
-    #print("this is the dataframe for Protipster",df_protipster)
-    # --- 2️⃣ Remove exact duplicates within each site ---
-    df_spileksperten = df_spileksperten.drop_duplicates(subset=["Match", "Prediction", "Odds"])
-    df_odds = df_odds.drop_duplicates(subset=["Match", "Prediction", "Odds"])
-    df_protipster = df_protipster.drop_duplicates(subset=["Match", "Prediction", "Odds"])
-    df_spilfiduser = df_spilfiduser.drop_duplicates(subset=["Match", "Prediction", "Odds"])
+    print("🚀 Starting the Master Scraper...")
+    
+    # Define the scrapers and their functions
+    scrapers = [
+        ("Spileksperten", spileksperten),
+        ("Protipster", protipster),
+        ("Spilfiduser", spilfiduser)
+    ]
+    
+    list_of_dfs = []
 
-    # --- 3️⃣ Combine all sites ---
-    df_combined = pd.concat(
-        [df_spileksperten, df_odds, df_protipster, df_spilfiduser],
-        ignore_index=True
-    )
+    for name, scraper_func in scrapers:
+        print(f"\n--- 📡 Processing: {name} ---")
+        try:
+            # Attempt to run the specific scraper
+            df = scraper_func()
+            
+            if df is not None and not df.empty:
+                # Remove duplicates for this specific site
+                df = df.drop_duplicates(subset=["Match", "Prediction", "Odds"])
+                list_of_dfs.append(df)
+                print(f"✅ {name}: Found {len(df)} matches.")
+            else:
+                print(f"⚠️ {name}: Ran successfully but returned no data (possibly no matches for today).")
+                
+        except Exception as e:
+            # This captures the error but allows the loop to continue
+            print(f"❌ {name} FAILED with error: {e}")
+
+    # --- 3️⃣ Combine all successful sites ---
+    if not list_of_dfs:
+        print("\n💀 CRITICAL: All scrapers failed or returned no data. Nothing to process.")
+        return
+
+    print("\n📊 Combining results from successful scrapers...")
+    df_combined = pd.concat(list_of_dfs, ignore_index=True)
 
     # --- 4️⃣ Aggregate tips per match per site ---
     df_aggregated = df_combined.groupby(['Website', 'Match']).agg({
         'Odds': lambda x: ', '.join([str(o) for o in x if o and o != 'Læs tippet']),
-        'Prediction': lambda x: ', '.join([str(p) for p in x if p])
+        'Prediction': lambda x: ', '.join([str(p) for p in x if p]),
+        'Date': 'first' # Keep the date
     }).reset_index()
 
-    # --- 5️⃣ Compute Frequency: how many times the same match appears across all sites ---
+    # --- 5️⃣ Compute Frequency ---
     df_aggregated['Frequency'] = df_aggregated.groupby('Match')['Match'].transform('count')
 
-    # --- 6️⃣ Sort for neatness ---
-    df_final = df_aggregated.sort_values(by=['Website', 'Match']).reset_index(drop=True)
-
-    # --- 7️⃣ Replace empty odds with '-' for display ---
+    # --- 6️⃣ Final Sort ---
+    df_final = df_aggregated.sort_values(by=['Frequency', 'Website'], ascending=[False, True]).reset_index(drop=True)
     df_final['Odds'] = df_final['Odds'].replace('', '-')
 
-    # --- 8️⃣ Print or convert to HTML for email ---
-    html_table = df_final.to_html(index=False, escape=False)
-    print(html_table)
+    # --- 7️⃣ Result ---
+    print("\n--- ✅ FINAL TABLE ---")
+    print(df_final.to_string()) # Printing as string so it's readable in terminal
+    
+    # If you still want the HTML for emails:
+    # html_table = df_final.to_html(index=False, escape=False)
 
 
 
